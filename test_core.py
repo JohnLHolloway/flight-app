@@ -1212,6 +1212,27 @@ class DataValidationTests(unittest.TestCase):
         self.assertEqual(data.compact_cached_place("New York, New York"),
                          "New York, NY")
 
+    def test_malformed_sweep_preserves_last_good_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "last_scan.json"
+            with (patch.object(data, "STATE_DIR", Path(tmp)),
+                  patch.object(data, "LAST_SCAN_FILE", path)):
+                data.save_scan([data.Contact("abc")])
+                previous = path.read_bytes()
+                for payload in ([], {"error": "temporarily unavailable"},
+                                {"ac": None}, {"ac": {}}, {"ac": "bad"}):
+                    with (self.subTest(payload=payload),
+                          patch.object(data, "_get_json", return_value=payload)):
+                        with self.assertRaises(ValueError):
+                            data.fetch_contacts(0, 0, 60)
+                        self.assertEqual(path.read_bytes(), previous)
+
+    def test_valid_empty_sweep_is_saved(self):
+        with (patch.object(data, "_get_json", return_value={"ac": []}),
+              patch.object(data, "save_scan") as save):
+            self.assertEqual(data.fetch_contacts(0, 0, 60), [])
+            save.assert_called_once_with([])
+
     def test_invalid_direction_falls_back_to_bearing(self):
         old_get, old_save = data._get_json, data.save_scan
         data._get_json = lambda _url: {"ac": [{

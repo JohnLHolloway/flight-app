@@ -445,7 +445,13 @@ def fetch_contacts(lat: float, lon: float, range_nm: float) -> list[Contact]:
     raw = _get_json(url)
     out: list[Contact] = []
 
-    for rec in raw.get("ac") or []:
+    # A valid empty sweep clears the scope. An HTTP 200 error object should
+    # instead trigger fetch backoff and leave the last good snapshot intact.
+    records = raw.get("ac") if isinstance(raw, dict) else None
+    if not isinstance(records, list):
+        raise ValueError("invalid adsb.lol response: expected an 'ac' list")
+
+    for rec in records:
         try:
             rlat, rlon = _f(rec.get("lat")), _f(rec.get("lon"))
             if (rlat is None or rlon is None or not -90 <= rlat <= 90
