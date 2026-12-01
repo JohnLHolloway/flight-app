@@ -1,6 +1,5 @@
 [Unit]
 Description=Flight App on the Lapis built-in display (user service)
-After=default.target
 # The monitor is this app's second output: starting the app brings the sink up,
 # and the sink declares PartOf us so a stop or restart propagates back.
 Wants=lapis-flight-radar-monitor.service
@@ -13,7 +12,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 # --monitor mirrors every rendered frame to the TYPEC#1 display via the sink
 # below. %t is the user runtime dir, which both units share because they run as
 # the same user.
-ExecStart=/bin/bash -lc 'DBUS="$$(find /nix/store -maxdepth 1 -type d -name "*-python3.13-dbus-fast-*" -print -quit)/lib/python3.13/site-packages"; PILLOW="$$(find /nix/store -maxdepth 1 -type d -name "*-python3.13-pillow-*" -print -quit)/lib/python3.13/site-packages"; test -d "$DBUS/dbus_fast" && test -d "$PILLOW/PIL" || { echo "dbus-fast or Pillow not found in /nix/store" >&2; exit 1; }; export PYTHONPATH="$DBUS:$PILLOW"; exec /usr/bin/python3 panel_app.py --monitor %t/flightradar-monitor.sock'
+ExecStart=/bin/bash deploy/run-flight-app.sh panel_app.py --monitor %t/flightradar-monitor.sock
 Restart=always
 RestartSec=3
 

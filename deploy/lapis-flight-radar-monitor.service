@@ -11,7 +11,7 @@ WorkingDirectory=__APPDIR__
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 # Same %t socket the app publishes to.
-ExecStart=/bin/bash -lc 'PILLOW="$(find /nix/store -maxdepth 1 -type d -name "*-python3.13-pillow-*" -print -quit)/lib/python3.13/site-packages"; test -d "$PILLOW/PIL" || { echo "Pillow not found in /nix/store" >&2; exit 1; }; export PYTHONPATH="$PILLOW"; exec /usr/bin/python3 monitor_sink.py --socket %t/flightradar-monitor.sock'
+ExecStart=/bin/bash deploy/run-flight-app.sh monitor_sink.py --socket %t/flightradar-monitor.sock
 Restart=always
 RestartSec=5
 

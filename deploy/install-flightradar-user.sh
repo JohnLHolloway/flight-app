@@ -60,6 +60,7 @@ esac
 
 echo "App directory: $APPDIR"
 echo "User:          $TARGET_USER"
+as_user show-environment >/dev/null || { echo "Cannot reach the systemd user manager; no units installed." >&2; exit 1; }
 install -d -m 0755 "$UNIT_DIR"
 # Keep the repository usable under any checkout path, including ampersands.
 sed_escape() { printf "%s" "$1" | sed "s/[\\&|]/\\\\&/g"; }
@@ -76,7 +77,9 @@ as_user enable "${UNITS[@]}"
 as_user restart "${UNITS[@]}"
 
 sleep 3
-as_user --no-pager --full status lapis-flight-radar-monitor.service | head -10 || true
+for unit in "${UNITS[@]}"; do
+	as_user is-active --quiet "$unit" || { echo "$unit failed to stay active; check journalctl --user -u $unit" >&2; exit 1; }
+done
 echo
 echo "The app should be drawing on the built-in display, and the monitor on TYPEC#1"
 echo "should show the same screens. Logs:"
