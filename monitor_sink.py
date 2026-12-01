@@ -15,13 +15,13 @@ display layer with GStreamer.
         │  1-bit frame → crop → integer upscale → tint → RGB
         ▼
     gst-launch-1.0  fdsrc fd=0 → rawvideoparse → videoconvert → kmssink
-                    driver-name=rockchip   (card0 — the external port)
+                    driver-name=rockchip   (TYPEC#1 external port)
 
 Design notes
 ------------
-* **kmssink is addressed by driver name, never by card index.** `card0` is the
-  external port; `card1` is the system's 400x240 status panel. This module
-  refuses to run against anything but `card0` (see `require_external_connector`).
+* **kmssink is addressed by driver name, never by card index.** Discover the
+  Rockchip DP-1 connector in sysfs (card1-DP-1 on this unit). Never select
+  the SPI status panel or the writeback connector.
 * **No GStreamer Python bindings.** The pipeline is a `gst-launch-1.0`
   subprocess and raw frames go to its stdin, so the sink needs nothing from the
   nix store beyond the plugins that already ship with the image.
@@ -49,6 +49,7 @@ import argparse
 from collections import deque
 import os
 from pathlib import Path
+import re
 import socket
 import signal
 import struct
@@ -75,10 +76,8 @@ FRAME_MAGIC = b"LPFM"
 # ── the display this drives ─────────────────────────────────────────────────
 
 DRM_ROOT = Path("/sys/class/drm")
-SINK_DRIVER = "rockchip"                     # card0 only, via driver-name
-# card1 is the system's own status panel and is not ours to drive. Guard by
-# name as well as by driver, so a typo can never hijack it.
-FORBIDDEN_CONNECTORS = ("card1", "card2", "card3")
+SINK_DRIVER = "rockchip"  # kmssink/libdrm name
+SYSFS_DRIVER = "rockchip-drm"  # kernel platform driver
 
 DEFAULT_SOCKET = "/tmp/flightradar-monitor.sock"
 DEFAULT_FPS = 30.0
@@ -203,12 +202,33 @@ class MonitorLink:
 
 def require_external_connector(connector: str) -> Path:
     """The connector directory, refusing anything that is not the external port."""
-    if connector in FORBIDDEN_CONNECTORS or not connector.startswith("card0"):
-        raise SinkError(
-            f"refusing to drive {connector!r}: only card0 (the TYPEC#1 external "
-            f"port) may be addressed, and card1 is the system status panel"
-        )
-    return DRM_ROOT / connector
+    match = re.fullmatch(r"(card[0-9]+)-DP-1", connector)
+    if not match:
+        raise SinkError(f"refusing to drive {connector!r}: expected a Rockchip DP-1 connector")
+    path = DRM_ROOT / connector
+    driver = DRM_ROOT / match[1] / "device" / "driver"
+    try:
+        verified = (path.is_dir() and driver.is_symlink()
+                    and driver.resolve(strict=True).name == SYSFS_DRIVER)
+    except (OSError, RuntimeError):
+        verified = False
+    if not verified:
+        raise SinkError(f"cannot verify {connector!r} as a {SYSFS_DRIVER} connector")
+    return path
+
+
+def discover_external_connector() -> str:
+    """Select by hardware identity, independent of DRM card numbering or EDID."""
+    matches = []
+    for path in DRM_ROOT.glob("card*-DP-1"):
+        try:
+            require_external_connector(path.name)
+        except SinkError:
+            continue
+        matches.append(path.name)
+    if len(matches) != 1:
+        raise SinkError(f"expected exactly one {SYSFS_DRIVER} DP-1 connector; found {matches}")
+    return matches[0]
 
 
 def read_status(connector: str) -> str:
@@ -399,9 +419,8 @@ def alternate_mode(target: tuple[int, int]) -> tuple[int, int]:
 
 def pipeline_args(display: tuple[int, int], fps: float, *, source=None,
                   method: str = DEFAULT_METHOD,
-                  fit: tuple[int, int, int, int] | None = None,
-                  driver: str = SINK_DRIVER) -> list[str]:
-    """gst-launch reading raw RGB frames on stdin and presenting them on card0.
+                  fit: tuple[int, int, int, int] | None = None) -> list[str]:
+    """gst-launch reading raw RGB frames on stdin and presenting them on the external port.
 
     Two shapes. With `source=None` the pipeline expects frames already at
     `display` size (Python magnified them). With `source` set it expects
@@ -441,7 +460,7 @@ def pipeline_args(display: tuple[int, int], fps: float, *, source=None,
             args += ["videobox", f"left=-{px}", f"right=-{px}",
                      f"top=-{py}", f"bottom=-{py}", "fill=black", "!"]
         args += ["videoconvert"]
-    args += ["!", "kmssink", f"driver-name={driver}", "force-modesetting=true",
+    args += ["!", "kmssink", f"driver-name={SINK_DRIVER}", "force-modesetting=true",
              "sync=false", "max-lateness=-1"]
     return args
 
@@ -547,8 +566,8 @@ class Sink:
 
     def __init__(self, args):
         self.args = args
-        self.connector = args.connector
-        require_external_connector(self.connector)
+        self.connector = (discover_external_connector() if args.connector is None
+                          else require_external_connector(args.connector).name)
         self.fg = TINTS[args.tint] if isinstance(args.tint, str) else args.tint
         self.mode: tuple[int, int] | None = None
         self.pipe: KmsPipeline | None = None
@@ -876,8 +895,7 @@ def parse_args(argv=None):
                      help="show one rendered screen (400x240 PNG) and hold it")
     src.add_argument("--test-pattern", action="store_true",
                      help="push a 1-bit test card through the same path")
-    p.add_argument("--connector", default="card0-DP-1",
-                   help="DRM connector (card0 only; default card0-DP-1)")
+    p.add_argument("--connector", help="verified Rockchip DP-1 connector (default: auto-detect)")
     p.add_argument("--mode", metavar="WxH", default=None,
                    help="display mode; default is the monitor's native mode")
     p.add_argument("--max-mode", metavar="WxH", default=None,

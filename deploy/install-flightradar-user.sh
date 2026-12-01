@@ -15,7 +15,7 @@
 #   at boot. This is also how the Pomodoro app is installed.
 #
 # User `lapis` is already in the groups these services need: `video` for
-# /dev/dri/card0, `input` for the USB knob, and `lapis-display-client` for the
+# the Rockchip DRM card, `input` for the USB knob, and `lapis-display-client` for the
 # app-window API. No group changes are required.
 
 set -euo pipefail

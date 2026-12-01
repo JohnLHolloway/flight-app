@@ -56,11 +56,30 @@ class ConnectorGuardTests(unittest.TestCase):
     """The one mistake that would take out the device's own screen."""
 
     def test_external_port_is_allowed(self):
-        path = mon.require_external_connector("card0-DP-1")
-        self.assertTrue(str(path).endswith("card0-DP-1"))
+        with tempfile.TemporaryDirectory() as tmp, _patched_drm(Path(tmp)):
+            self.assertEqual(mon.discover_external_connector(), "card1-DP-1")
+            self.assertEqual(mon.require_external_connector("card1-DP-1"), Path(tmp) / "card1-DP-1")
+            # A DP-looking name on the SPI card does not make it eligible.
+            (Path(tmp) / "card0-DP-1").mkdir()
+            self.assertEqual(mon.discover_external_connector(), "card1-DP-1")
+            with self.assertRaises(mon.SinkError):
+                mon.require_external_connector("card0-DP-1")
+
+    def test_unverified_or_ambiguous_hardware_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp, _patched_drm(Path(tmp)):
+            root = Path(tmp)
+            _drm_card(root, "card2", "rockchip-drm")
+            (root / "card2-DP-1").mkdir()
+            with self.assertRaises(mon.SinkError):
+                mon.discover_external_connector()
+            (root / "card2/device/driver").unlink()
+            (root / "card1/device/driver").unlink()
+            with self.assertRaises(mon.SinkError):
+                mon.discover_external_connector()
 
     def test_status_panel_and_its_neighbours_are_refused(self):
-        for connector in ("card1", "card2", "card3", "card1-DSI-1", "DP-1"):
+        for connector in ("card1", "card2", "card3", "card0-SPI-1", "card1-Writeback-1", "card1-DSI-1",
+                          "card1-DP-1/../card0-SPI-1", "DP-1"):
             with self.subTest(connector=connector):
                 with self.assertRaises(mon.SinkError):
                     mon.require_external_connector(connector)
@@ -79,8 +98,8 @@ class ConnectorGuardTests(unittest.TestCase):
         # A missing node (not a refusal) is the ordinary "no monitor" case.
         with tempfile.TemporaryDirectory() as tmp:
             with _patched_drm(Path(tmp)):
-                self.assertEqual(mon.read_status("card0-DP-1"), "unknown")
-                self.assertEqual(mon.read_modes("card0-DP-1"), [])
+                self.assertEqual(mon.read_status("card1-DP-1"), "unknown")
+                self.assertEqual(mon.read_modes("card1-DP-1"), [])
 
     def test_sink_refuses_a_forbidden_connector_at_construction(self):
         args = mon.parse_args(["--test-pattern", "--connector", "card1"])
@@ -114,22 +133,32 @@ class ModeSelectionTests(unittest.TestCase):
 
     def test_modes_are_parsed_from_the_connector_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "card0-DP-1"
+            root = Path(tmp) / "card1-DP-1"
             root.mkdir()
             (root / "modes").write_text("1920x1080\n1280x720\n")
             (root / "status").write_text("connected\n")
             with _patched_drm(Path(tmp)):
-                self.assertEqual(mon.read_modes("card0-DP-1"),
+                self.assertEqual(mon.read_modes("card1-DP-1"),
                                  [(1920, 1080), (1280, 720)])
-                self.assertEqual(mon.read_status("card0-DP-1"), "connected")
+                self.assertEqual(mon.read_status("card1-DP-1"), "connected")
 
     def test_empty_modes_file_reads_as_no_modes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "card0-DP-1"
+            root = Path(tmp) / "card1-DP-1"
             root.mkdir()
             (root / "modes").write_text("")
             with _patched_drm(Path(tmp)):
-                self.assertEqual(mon.read_modes("card0-DP-1"), [])
+                self.assertEqual(mon.read_modes("card1-DP-1"), [])
+
+
+def _drm_card(root, card, driver):
+    device = root / card / "device"
+    device.mkdir(parents=True, exist_ok=True)
+    target = root / "drivers" / driver
+    target.mkdir(parents=True, exist_ok=True)
+    link = device / "driver"
+    if not link.is_symlink():
+        link.symlink_to(target)
 
 
 class _patched_drm:
@@ -139,6 +168,10 @@ class _patched_drm:
         self.root = root
 
     def __enter__(self):
+        _drm_card(self.root, "card0", "sharp-memory-drm")
+        _drm_card(self.root, "card1", "rockchip-drm")
+        for name in ("card0-SPI-1", "card1-Writeback-1", "card1-DP-1"):
+            (self.root / name).mkdir(exist_ok=True)
         self.original = mon.DRM_ROOT
         mon.DRM_ROOT = self.root
         return self
@@ -274,7 +307,7 @@ class LinkWakeTests(unittest.TestCase):
     """
 
     def _drm(self, tmp, status, modes):
-        root = Path(tmp) / "card0-DP-1"
+        root = Path(tmp) / "card1-DP-1"
         root.mkdir()
         (root / "status").write_text(status)
         (root / "modes").write_text(modes)
@@ -389,7 +422,7 @@ class ForcedModeChangeTests(unittest.TestCase):
 
     def test_bring_up_steps_through_another_mode_before_the_real_one(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "card0-DP-1"
+            root = Path(tmp) / "card1-DP-1"
             root.mkdir()
             (root / "status").write_text("connected")
             (root / "modes").write_text("3440x1440\n1920x1080\n")
@@ -419,7 +452,7 @@ class ForcedModeChangeTests(unittest.TestCase):
 
     def test_a_failed_step_does_not_stop_the_real_start(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "card0-DP-1"
+            root = Path(tmp) / "card1-DP-1"
             root.mkdir()
             (root / "status").write_text("connected")
             (root / "modes").write_text("3440x1440\n")
@@ -456,7 +489,7 @@ class LinkWatchdogTests(unittest.TestCase):
     """
 
     def _sink(self, tmp, status, modes):
-        root = Path(tmp) / "card0-DP-1"
+        root = Path(tmp) / "card1-DP-1"
         root.mkdir(exist_ok=True)
         (root / "status").write_text(status)
         (root / "modes").write_text(modes)
@@ -542,7 +575,8 @@ class StallBlankTests(unittest.TestCase):
         args = mon.parse_args(["--test-pattern", "--method", "nearest"])
         for key, value in over.items():
             setattr(args, key, value)
-        sink = mon.Sink(args)
+        with tempfile.TemporaryDirectory() as tmp, _patched_drm(Path(tmp)):
+            sink = mon.Sink(args)
         sink.mode = (800, 430)
         sink._configure_output()
         sink.pipe = _StubPipe()
