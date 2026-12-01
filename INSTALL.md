@@ -27,7 +27,7 @@ Run these commands in a terminal as the normal `lapis` user. Do not clone on
 a non-persistent temporary filesystem; the service points to your checkout.
 
 ```bash
-git clone https://github.com/Dhwanit2501/flight-app.git
+git clone https://github.com/JohnLHolloway/flight-app.git
 cd flight-app
 # Build the local shared renderer for this device's CPU.
 
@@ -80,6 +80,8 @@ and run `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -p
 "test_*.py"` in the checkout.
 
 ## Privacy and licensing
+
+The installed panel service disables the plaintext IP geolocation fallback. If HTTPS location lookup fails, the app uses cached or approximate location instead.
 
 No personal device state, cached flight data, private runtime socket or model
 render-review frames are in the repository. Live positions from adsb.lol are

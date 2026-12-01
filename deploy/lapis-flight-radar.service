@@ -8,6 +8,7 @@ Wants=lapis-flight-radar-monitor.service
 Type=simple
 WorkingDirectory=__APPDIR__
 Environment=PYTHONUNBUFFERED=1
+Environment=FLIGHTRADAR_NO_PLAINTEXT=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 # --monitor mirrors every rendered frame to the TYPEC#1 display via the sink
 # below. %t is the user runtime dir, which both units share because they run as
