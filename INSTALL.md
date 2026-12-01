@@ -60,6 +60,19 @@ install the matching Python 3.13 Nix packages for your Lapis system before
 retrying. The source and generated aircraft meshes are bundled, with their
 individual license and provenance records under `assets/aircraft/`.
 
+## Checking services from a Lapis coding workspace
+
+If `systemctl --user` reports `No data available` inside a coding workspace, that does not mean the app is stopped. The workspace can query the same user manager through its socket:
+
+```bash
+busctl --address="unix:path=/run/user/$(id -u)/bus" get-property \
+  org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/lapis_2dflight_2dradar_2eservice \
+  org.freedesktop.systemd1.Unit ActiveState
+journalctl --user-unit=lapis-flight-radar.service -n 10 --no-pager
+```
+
+Use a normal device login shell for the installer commands above.
+
 ## Upgrade, stop, and uninstall
 
 ```bash
